@@ -26,10 +26,12 @@ final class Desk {
     boolean allowWorkspace;
     Future<?> task;
 
-    Desk(Main main){
-        a=main;trees=new TreePanel(this);
-        try{panel=new WorkspacePanel(a,new Workspace(new java.io.File(a.getFilesDir(),"Handy"),a.getAssets()::open));}
-        catch(Exception e){a.toast("工作区不可用，仍可使用普通对话");}
+    final String spaceId,spaceName;
+    final boolean project;
+    Desk(Main main,String id,String name,Workspace ws){
+        a=main;spaceId=id;spaceName=name;project=!Spaces.HOME.equals(id);
+        trees=new TreePanel(this);
+        if(ws!=null)panel=new WorkspacePanel(a,ws);
         root=column();root.setPadding(a.dp(16),a.dp(4),a.dp(16),a.dp(10));root.setBackgroundColor(0xfff5f7f2);
         root.setOnApplyWindowInsetsListener((v,w)->{
             v.setPadding(a.dp(16),w.getSystemWindowInsetTop(),a.dp(16),w.getSystemWindowInsetBottom()+a.dp(8));
@@ -42,6 +44,14 @@ final class Desk {
                 .setPositiveButton("新对话",(d,i)->{prompt.setText("");material="";trees.selected=null;reset();}).show();
         })));
         header.addView(a.button("工作台",false,()->idle(this::workbench)));
+        if(panel!=null){
+            LinearLayout spaces=a.row(root);
+            TextView current=a.button(spaceName+"  ▾",true,()->idle(()->a.projects.choose(null)));
+            current.setSingleLine(true);current.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            a.flex(spaces,current);
+            spaces.addView(a.button("搜索",false,()->idle(()->a.projects.search(this))));
+            if(project)spaces.addView(a.button("项目",false,()->idle(this::manage)));
+        }
         channel=a.button("",false,()->idle(()->a.configure(false,this::refresh)));
         a.add(root,channel,6);
         list=new ScrollView(a);feed=column();list.addView(feed);
@@ -56,22 +66,42 @@ final class Desk {
         submit=a.button("发送",true,()->{if(active!=null)stop();else send();});
         bottom.addView(submit);
         reset();
-        if(a.shared!=null)attach(a.shared);
+
     }
     LinearLayout column(){
         LinearLayout l=new LinearLayout(a);l.setOrientation(LinearLayout.VERTICAL);return l;
     }
     void idle(Runnable action){if(active==null)action.run();else a.toast("请先停止当前任务");}
     void open(){visible=true;a.setContentView(root);refresh();}
+    void manage(){
+        new AlertDialog.Builder(a).setTitle(spaceName).setItems(new String[]{"项目简介 · PROJECT.md","引用个人空间技能","关联只读目录","浏览项目文件","新建资料（可用当前附件）"},(d,i)->panel.attempt(()->{
+            if(i==0)panel.edit("PROJECT.md");
+            if(i==1)a.projects.linkSkills(this);
+            if(i==2)trees.open();
+            if(i==3)panel.browse("");
+            if(i==4)a.projects.saveNote(this);
+        })).show();
+    }
     void workbench(){visible=false;a.setContentView(a.scroll);}
     void reset(){
         past=new JSONArray();script="";allowed=false;failed="";
         feed.removeAllViews();
-        a.add(feed,a.label("今天想做什么？",26,INK,true),28);
-        a.add(feed,a.label("可以直接聊，也可以交给我一份文本。\n需要计算时，我会在手机上运行脚本。",16,MUTED,false),12);
-        a.add(feed,a.button("试试 · 从周会记录整理待办",false,()->idle(()->{
+        a.add(feed,a.label(project?spaceName:"今天想做什么？",26,INK,true),20);
+        if(project)panel.attempt(()->{
+            String brief=panel.ws.read("PROJECT.md").replaceFirst("^# [^\n]*\n?","").trim();
+            TextView v=a.label(brief.isEmpty()?"＋ 设置项目目标与进度":brief,16,INK,false);
+            v.setMaxLines(4);v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            v.setOnClickListener(x->idle(()->panel.attempt(()->panel.edit("PROJECT.md"))));a.add(feed,v,8);
+        });
+        if(!project)a.add(feed,a.label("可以直接聊，也可以交给我一份文本。\n需要计算时，我会在手机上运行脚本。",16,MUTED,false),12);
+        if(!project)a.add(feed,a.button("试试 · 从周会记录整理待办",false,()->idle(()->{
             attach(SAMPLE);prompt.setText("请写一个可复用的脚本，提取未完成事项，按负责人分组。");
         })),18);
+        if(project){
+            LinearLayout actions=a.row(feed);
+            a.flex(actions,a.button("新建资料",false,()->idle(()->a.projects.saveNote(this))));
+            a.flex(actions,a.button("引用技能 · "+panel.ws.shared().size(),false,()->idle(()->a.projects.linkSkills(this))));
+        }
         if(panel!=null)a.add(feed,a.button("工作区 · 规则、记忆与技能",false,()->idle(()->panel.browse(""))),8);
         a.add(feed,a.button("外部目录 · 只读",false,()->idle(trees::open)),8);
         a.add(feed,a.button("离线体验 · 打开技能工作台",false,()->idle(this::workbench)),8);
@@ -83,7 +113,7 @@ final class Desk {
         status.setText(allowed?(allowWorkspace?"已授权工作区":"已授权普通对话"):"尚未发送 · 仅本次会话保留上下文");
     }
     void choose(){
-        new AlertDialog.Builder(a).setTitle("当前材料").setItems(new String[]{"查看或粘贴文本","打开 UTF-8 文件","使用工作台输入和脚本","移除附件和脚本","浏览工作区","外部目录 · 只读"},(d,i)->{
+        new AlertDialog.Builder(a).setTitle("当前材料").setItems(new String[]{"查看或粘贴文本","打开 UTF-8 文件","使用工作台输入和脚本","移除附件和脚本","浏览工作区","外部目录 · 只读","新建资料（可用当前附件）"},(d,i)->{
             if(i==0){
                 EditText text=a.field("粘贴材料",material,5);
                 new AlertDialog.Builder(a).setTitle("附件").setView(text).setNegativeButton("取消",null)
@@ -95,6 +125,7 @@ final class Desk {
             }
             else if(i==3)attach("");
             else if(i==5)trees.open();
+            else if(i==6&&panel!=null)a.projects.saveNote(this);
             else if(panel!=null)panel.browse("");
         }).show();
     }
@@ -116,10 +147,11 @@ final class Desk {
     void send(){
         String q=a.value(prompt).trim();
         if(q.isEmpty()||q.length()>4000){a.toast("消息需为 1 至 4000 字");return;}
+        if(a.busy)return;
         if(a.key.isEmpty()){a.configure(false,this::send);return;}
         if(!allowed){
             AlertDialog.Builder consent=new AlertDialog.Builder(a).setTitle("本次对话使用哪些材料？")
-                .setMessage(a.endpoint+"\n"+a.model+"\n\n会发送消息和近期上下文，按需发送附件、所选脚本、执行结果和错误。模型可在隔离进程试跑代码。每条消息最多 9 次请求。\n\n启用工作区还会发送 AGENTS.md、MEMORY.md 和技能索引，并允许按需读取私有工作区中的文件和技能源码。修改须经你确认。普通对话仍包含已有聊天记录。"+(trees.selected==null?"":"\n\n启用工作区也将允许读取并发送以下目录及子目录的文件名、文本和运行结果。请勿选择含敏感信息的目录。\n"+trees.title(trees.selected)))
+                .setMessage(spaceName+"\n"+a.endpoint+"\n"+a.model+(project?"\n工作区包含 PROJECT.md，已引用 "+panel.ws.shared().size()+" 个个人技能。":"")+"\n\n会发送消息和近期上下文，按需发送附件、所选脚本、执行结果和错误。模型可在隔离进程试跑代码。每条消息最多 9 次请求。\n\n启用工作区还会发送 AGENTS.md、MEMORY.md 和技能索引，并允许按需读取私有工作区中的文件和技能源码。修改须经你确认。普通对话仍包含已有聊天记录。"+(trees.selected==null?"":"\n\n启用工作区也将允许读取并发送以下目录及子目录的文件名、文本和运行结果。请勿选择含敏感信息的目录。\n"+trees.title(trees.selected)))
                 .setNegativeButton("取消",null).setNeutralButton("普通对话",(d,i)->{allowed=true;allowWorkspace=false;begin(q);});
             if(panel!=null)consent.setPositiveButton("启用工作区",(d,i)->{allowed=true;allowWorkspace=true;begin(q);});
             consent.show();
@@ -139,7 +171,7 @@ final class Desk {
             active=api;failed=q;
             prompt.setText("");prompt.setEnabled(false);submit.setText("停止");status.setText("正在处理…");
             boolean useWorkspace=allowWorkspace;
-            TreeSource external=trees.selected;
+            TreeSource external=trees.forRequest();
             task=a.pool.submit(()->{
                 String problem=null;
                 try {

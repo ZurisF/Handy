@@ -19,7 +19,7 @@ final class Bootstrap {
         Workspace ws=new Workspace(dir);
         assert ws.bootstrap().contains("青竹")&&ws.bootstrap().contains("custom guide");
         assert !ws.bootstrap().contains("明确输入和输出");
-        for(String p:new String[]{"../other","/etc/file","outputs/../../test.md","outputs/a/b.txt","outputs/..","skills/fake/../tool.js","AGENTS.md"}){
+        for(String p:new String[]{"../other","/etc/file","outputs/../../test.md","outputs/a/b/c/d/e.txt","outputs/..","skills/fake/../tool.js","AGENTS.md"}){
             denied(()->ws.begin().stage(new JSONObject().put("action","write").put("path",p).put("content","bad")));
         }
         Path current=ws.versions.revision(ws.versions.latest()); Files.createDirectories(current.resolve("outputs"));

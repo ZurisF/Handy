@@ -17,7 +17,7 @@ dependency json org/json/json/20240303/json-20240303.jar 3cf6cd6892e32e2b4c1c39e
 d=$(mktemp -d "$PWD/build/run.XXXXXXXX")
 src=app/src/main/java/dev/handy
 cp=.local/rhino.jar:.local/json.jar
-javac --release 11 -cp "$cp" -d "$d/test" "$src/Agent.java" "$src/Engine.java" "$src/Gateway.java" "$src/Chat.java" "$src/Workspace.java" "$src/Versions.java" "$src/ExternalFiles.java" tests/*.java
+javac --release 11 -cp "$cp" -d "$d/test" "$src/Agent.java" "$src/Engine.java" "$src/Gateway.java" "$src/Chat.java" "$src/Workspace.java" "$src/Versions.java" "$src/Spaces.java" "$src/Search.java" "$src/ExternalFiles.java" tests/*.java
 java -ea -cp "$d/test:$cp:app/src/main" dev.handy.Check
 [ "${1:-}" != test ] || exit 0
 javac --release 11 -cp "$api:.local/rhino.jar" -d "$d/classes" "$src"/*.java

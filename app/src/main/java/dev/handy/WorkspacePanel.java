@@ -28,13 +28,17 @@ final class WorkspacePanel {
                 .setItems(labels,(d,i)->attempt(()->{
                     String n=names.get(i),path=folder.isEmpty()?n:folder+"/"+n;
                     if(folder.equals("skills"))showSkill(n);
-                    else if(Workspace.profile(path)||Workspace.document(path)||Workspace.skillFile(path))edit(path);
+                    else if(Search.file(path))edit(path);
                     else browse(path);
                 })).setNegativeButton("关闭",null).show();
         });
     }
     void edit(String path)throws Exception{
         String before=ws.read(path);
+        if(path.startsWith("global/")){
+            new AlertDialog.Builder(a).setTitle("只读引用 · "+path).setMessage(before).setPositiveButton("关闭",null).show();
+            return;
+        }
         EditText field=a.field("输入内容",before,6);
         AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(path).setView(field).setNegativeButton("取消",null);
         if(Workspace.profile(path))b.setMessage("授权工作区后，每轮都会发送本文件。请勿存入密钥。");
@@ -83,9 +87,12 @@ final class WorkspacePanel {
         });
     }
     void changed(){
+        if(a.desk.panel!=this)return;
         a.desk.allowed=false;a.desk.script="";a.desk.refresh();
+        if(a.desk.past.length()==0&&a.desk.failed.isEmpty()&&a.desk.active==null)a.desk.reset();
     }
     void review(Workspace.Draft draft,TextView source){
+        if(a.desk.panel!=this)return;
         attempt(()->{
             draft.validate();
             if(draft.needsTests()){

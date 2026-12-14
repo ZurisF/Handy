@@ -96,6 +96,10 @@ final class Chat {
                 try {
                     String path=obj.optString("path","");
                     switch(action){
+                        case "search":
+                            feedback=new Search(working,external,obj.getString("query")).find(path);
+                            log.show("搜索 "+obj.getString("query")+" · "+feedback.getJSONArray("matches").length()+" 项");
+                            break;
                         case "list":
                             feedback.put("entries",outside(path)?external.index(path):new JSONArray(working.list(path)));
                             log.show("列出工作区目录 "+path);break;
@@ -109,7 +113,8 @@ final class Chat {
                             break;
                         default:feedback.put("error","Unknown action");
                     }
-                }catch(Exception e){feedback.put("error",e instanceof IOException?e.getMessage():"Invalid tool parameters");}
+                }catch(InterruptedException e){throw e;}
+                catch(Exception e){feedback.put("error",e instanceof IOException?e.getMessage():"Invalid tool parameters");}
             }else switch(action){
                 case "read":
                     if(obj.has("path")){feedback.put("error","Workspace disabled");break;}

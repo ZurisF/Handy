@@ -22,6 +22,7 @@ public class Check {
     Conversation.verify();
     Bootstrap.verify();
     Evolution.verify();
+    SpacesCheck.check();
     External.verify();
     System.out.println("PASS");
  }

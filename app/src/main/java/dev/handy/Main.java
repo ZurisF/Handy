@@ -26,6 +26,7 @@ public class Main extends Activity {
     TextView output,log,skill,save,export,run,teach,details;
     String endpoint="https://api.huaie.xyz/v1/chat/completions",key="",model="gpt-6-astra",pending;
     Desk desk;
+    Projects projects;
     String shared;
     boolean busy;
     String value(EditText e){return e.getText().toString();}
@@ -123,14 +124,25 @@ public class Main extends Activity {
             public void afterTextChanged(Editable e){}
         });
         example();page.requestFocus();
-        desk=new Desk(this);
-        desk.open();
+        try{projects=new Projects(this);projects.start();}
+        catch(Exception e){
+            projects=null;desk=new Desk(this,Spaces.HOME,"普通对话",null);desk.open();
+            toast("空间无法打开，已关闭文件工具 · "+e.getMessage());
+        }
     }
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    File offlineDir()throws IOException{
+        if(Spaces.HOME.equals(desk.spaceId))return getFilesDir();
+        File dir=projects.spaces.dir(desk.spaceId).resolve("offline").toFile();
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("技能库无法打开");
+        return dir;
+    }
     void library(){
         ArrayList<String> names=new ArrayList<>(Arrays.asList("＋ 新技能（空白）","示例 · 按人整理待办","示例 · 去重并保留顺序","从 JSON 导入草稿…"));
         ArrayList<JSONObject> items=new ArrayList<>();
-        File[] fs=getFilesDir().listFiles(f->f.getName().endsWith(".json"));
+        File[] fs;
+        try{fs=offlineDir().listFiles(f->f.getName().endsWith(".json"));}
+        catch(IOException e){toast(e.getMessage());return;}
         if(fs!=null){
             Arrays.sort(fs,Collections.reverseOrder());
             for(File f:fs)try{
@@ -159,7 +171,7 @@ public class Main extends Activity {
                 if(n.isEmpty()||n.length()>50)throw new IOException("名称需为 1 至 50 字");
                 String data=serialize(n);
                 if(data.length()>60000)throw new IOException("技能过长");
-                try(FileOutputStream out=openFileOutput(System.currentTimeMillis()+".json",MODE_PRIVATE)){out.write(data.getBytes(StandardCharsets.UTF_8));}
+                try(FileOutputStream out=new FileOutputStream(new File(offlineDir(),System.currentTimeMillis()+".json"))){out.write(data.getBytes(StandardCharsets.UTF_8));}
                 skill.setText(n);toast("已保存，旧版本仍在技能库中");
             }catch(Exception e){toast(e.toString());}
         }).show();
@@ -177,7 +189,7 @@ public class Main extends Activity {
                 if(!"https".equals(u.getProtocol())||u.getHost().isEmpty()||u.getUserInfo()!=null||u.getQuery()!=null||u.getRef()!=null||value(k).trim().isEmpty()||value(m).trim().isEmpty())throw new IOException();
                 if(!endpoint.equals(u.toString())&&key.length()>0&&key.equals(value(k).trim())) {key="";endpoint=u.toString();toast("地址已变化，请重新输入对应密钥");return;}
                 String next=value(m).trim();
-                if(!endpoint.equals(u.toString())||!model.equals(next)||!key.equals(value(k).trim()))desk.reset();
+                if(!endpoint.equals(u.toString())||!model.equals(next)||!key.equals(value(k).trim())){desk.reset();if(projects!=null)projects.clearOtherSessions();}
                 endpoint=u.toString();model=next;key=value(k).trim();
                 desk.refresh();
                 if(!teaching){done.run();return;}

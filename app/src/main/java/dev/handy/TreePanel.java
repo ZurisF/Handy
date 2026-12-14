@@ -12,8 +12,33 @@ final class TreePanel {
     private final Desk desk;
     private final ContentResolver resolver;
     TreeSource selected;
+    private final SharedPreferences links;
+    private final String key;
     TreePanel(Desk desk){
         this.desk=desk;a=desk.a;resolver=a.getContentResolver();
+        links=a.getSharedPreferences("directory-links",0);
+        key=desk.spaceId;
+        if(!links.contains(Spaces.HOME)){
+            Set<String> old=new HashSet<>();
+            for(UriPermission p:resolver.getPersistedUriPermissions())
+                if(p.isReadPermission()&&DocumentsContract.isTreeUri(p.getUri()))old.add(p.getUri().toString());
+            links.edit().putStringSet(Spaces.HOME,old).apply();
+        }
+    }
+    private Set<String> bound(){
+        return new HashSet<>(links.getStringSet(key,Collections.emptySet()));
+    }
+    TreeSource forRequest(){
+        if(selected==null||!bound().contains(selected.tree.toString()))return null;
+        return selected;
+    }
+    private void unlink(Uri tree,boolean all){
+        SharedPreferences.Editor edit=links.edit();
+        for(String id:links.getAll().keySet())if(all||id.equals(key)){
+            Set<String> values=new HashSet<>(links.getStringSet(id,Collections.emptySet()));
+            if(values.remove(tree.toString()))edit.putStringSet(id,values);
+        }
+        edit.apply();
     }
     String title(TreeSource source){
         String id=DocumentsContract.getTreeDocumentId(source.tree);
@@ -22,14 +47,15 @@ final class TreePanel {
     void open(){
         List<TreeSource> sources=new ArrayList<>();
         List<String> names=new ArrayList<>();
-        names.add("＋ 添加只读目录");
+        names.add("＋ 为当前空间关联只读目录");
+        Set<String> allowed=bound();
         for(UriPermission p:resolver.getPersistedUriPermissions()){
-            if(!p.isReadPermission()||!DocumentsContract.isTreeUri(p.getUri()))continue;
+            if(!p.isReadPermission()||!DocumentsContract.isTreeUri(p.getUri())||!allowed.contains(p.getUri().toString()))continue;
             TreeSource src=new TreeSource(resolver,p.getUri());
             sources.add(src);
             names.add((selected!=null&&selected.tree.equals(src.tree)?"✓ ":"")+title(src));
         }
-        new AlertDialog.Builder(a).setTitle("外部目录 · 只读").setItems(names.toArray(new String[0]),(d,i)->{
+        new AlertDialog.Builder(a).setTitle(desk.spaceName+" · 只读目录").setItems(names.toArray(new String[0]),(d,i)->{
             if(i==0){
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -41,6 +67,8 @@ final class TreePanel {
         try{
             if(!DocumentsContract.isTreeUri(tree))throw new IllegalArgumentException();
             resolver.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Set<String> values=bound();values.add(tree.toString());
+            links.edit().putStringSet(key,values).apply();
             options(new TreeSource(resolver,tree));
         }catch(RuntimeException error){a.toast("无法保留读权限，请重新选择目录");}
     }
@@ -51,15 +79,24 @@ final class TreePanel {
     private void options(TreeSource src){
         boolean attached=selected!=null&&src.tree.equals(selected.tree);
         new AlertDialog.Builder(a).setTitle(title(src))
-            .setItems(new String[]{"本地浏览",attached?"从本次对话断开":"选择给本次对话","撤销目录授权"},(d,i)->{
+            .setItems(new String[]{"本地浏览",attached?"从本次对话断开":"选择给本次对话","解除当前空间关联","撤销所有空间对此目录的授权"},(d,i)->{
                 if(i==0)browse(new ExternalFiles(src),"external",title(src));
                 if(i==1)change(attached?null:src);
-                if(i==2)new AlertDialog.Builder(a).setTitle("撤销 Handy 对此目录的读取权限？")
+                if(i==2){
+                    unlink(src.tree,false);
+                    if(attached)change(null);
+                    boolean used=false;
+                    for(String id:links.getAll().keySet())if(links.getStringSet(id,Collections.emptySet()).contains(src.tree.toString()))used=true;
+                    if(!used)try{resolver.releasePersistableUriPermission(src.tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+                    catch(SecurityException ignored){}
+                    a.toast("已解除当前空间关联");
+                }
+                if(i==3)new AlertDialog.Builder(a).setTitle("撤销 Handy 对此目录的读取权限？")
                     .setMessage("原文件保持不变。已读内容可能保留在附件、对话或模型服务商处。")
                     .setNegativeButton("取消",null).setPositiveButton("撤销",(x,y)->{
                         try{
                             resolver.releasePersistableUriPermission(src.tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            a.toast("目录授权已撤销");
+                            unlink(src.tree,true);a.toast("目录授权已撤销");
                         }catch(RuntimeException e){a.toast("撤销失败，请检查系统授权");}
                         if(attached)change(null);
                     }).show();
@@ -76,12 +113,12 @@ final class TreePanel {
             try{
                 Runnable show=query.fetch();
                 a.runOnUiThread(()->{
-                    if(id!=generation||a.isDestroyed()||!dialog.isShowing())return;
+                    if(a.desk!=desk||id!=generation||a.isDestroyed()||!dialog.isShowing())return;
                     dialog.dismiss();show.run();
                 });
             }catch(Exception e){
                 a.runOnUiThread(()->{
-                    if(id!=generation||a.isDestroyed()||!dialog.isShowing())return;
+                    if(a.desk!=desk||id!=generation||a.isDestroyed()||!dialog.isShowing())return;
                     dialog.dismiss();a.toast(e.getMessage());
                 });
             }
