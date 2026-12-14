@@ -38,7 +38,7 @@ final class External {
         Workspace ws=Bootstrap.fresh();
         Chat plain=new Chat(new JSONArray(),"plain",false);
         Bootstrap.denied(()->plain.mount(src));
-        Bootstrap.denied(()->ws.propose(new JSONObject().put("action","write").put("path","external/2").put("content","changed"),null));
+        Bootstrap.denied(()->ws.begin().stage(new JSONObject().put("action","write").put("path","external/2").put("content","changed")));
         Chat c=new Chat(new JSONArray(),"read",false);c.bootstrap(ws);c.mount(src);
         String[] steps={"{\"action\":\"list\",\"path\":\"external\"}",
             "{\"action\":\"list\",\"path\":\"external/1\"}",

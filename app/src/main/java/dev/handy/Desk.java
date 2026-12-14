@@ -28,7 +28,7 @@ final class Desk {
 
     Desk(Main main){
         a=main;trees=new TreePanel(this);
-        try{panel=new WorkspacePanel(a,new Workspace(new java.io.File(a.getFilesDir(),"Handy")));}
+        try{panel=new WorkspacePanel(a,new Workspace(new java.io.File(a.getFilesDir(),"Handy"),a.getAssets()::open));}
         catch(Exception e){a.toast("工作区不可用，仍可使用普通对话");}
         root=column();root.setPadding(a.dp(16),a.dp(4),a.dp(16),a.dp(10));root.setBackgroundColor(0xfff5f7f2);
         root.setOnApplyWindowInsetsListener((v,w)->{
@@ -173,7 +173,7 @@ final class Desk {
                         })),6);
                     }
                     if(chat.draft!=null){
-                        TextView review=a.button(chat.draft.skill()?"审阅并启用技能":"审阅文件变更",true,()->{});
+                        TextView review=a.button("审阅变更",true,()->{});
                         review.setOnClickListener(v->idle(()->panel.review(chat.draft,review)));
                         a.add(feed,review,8);
                     }

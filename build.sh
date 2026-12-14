@@ -17,14 +17,14 @@ dependency json org/json/json/20240303/json-20240303.jar 3cf6cd6892e32e2b4c1c39e
 d=$(mktemp -d "$PWD/build/run.XXXXXXXX")
 src=app/src/main/java/dev/handy
 cp=.local/rhino.jar:.local/json.jar
-javac --release 11 -cp "$cp" -d "$d/test" "$src/Agent.java" "$src/Engine.java" "$src/Gateway.java" "$src/Chat.java" "$src/Workspace.java" "$src/ExternalFiles.java" tests/*.java
-java -ea -cp "$d/test:$cp" dev.handy.Check
+javac --release 11 -cp "$cp" -d "$d/test" "$src/Agent.java" "$src/Engine.java" "$src/Gateway.java" "$src/Chat.java" "$src/Workspace.java" "$src/Versions.java" "$src/ExternalFiles.java" tests/*.java
+java -ea -cp "$d/test:$cp:app/src/main" dev.handy.Check
 [ "${1:-}" != test ] || exit 0
 javac --release 11 -cp "$api:.local/rhino.jar" -d "$d/classes" "$src"/*.java
 jar cf "$d/app.jar" -C "$d/classes" .
 "$bt/d8" --min-api 28 --lib "$api" --output "$d" "$d/app.jar" .local/rhino.jar
 "$bt/aapt2" compile --dir app/src/main/res -o "$d/res.zip"
-"$bt/aapt2" link -I "$api" --manifest app/src/main/AndroidManifest.xml -o "$d/raw.apk" "$d/res.zip"
+"$bt/aapt2" link -A app/src/main/assets -I "$api" --manifest app/src/main/AndroidManifest.xml -o "$d/raw.apk" "$d/res.zip"
 (cd "$d"; zip -q raw.apk classes.dex)
 "$bt/zipalign" 4 "$d/raw.apk" "$d/aligned.apk"
 key=.local/demo.keystore

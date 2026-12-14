@@ -21,6 +21,7 @@ public class Check {
     catch(java.io.IOException expected){assert expected.getMessage().contains("6");}
     Conversation.verify();
     Bootstrap.verify();
+    Evolution.verify();
     External.verify();
     System.out.println("PASS");
  }

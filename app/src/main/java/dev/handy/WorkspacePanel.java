@@ -20,15 +20,16 @@ final class WorkspacePanel {
             if(folder.equals("skills")){
                 for(int i=0;i<names.size();i++){
                     String id=names.get(i);
-                    if(Workspace.skillId(id))labels[i]=ws.read("skills/"+id+"/SKILL.md").split("\n",2)[0]+" · "+id.substring(2,8);
+                    String title=ws.read("skills/"+id+"/SKILL.md").split("\n",2)[0];
+                    labels[i]=title.replaceFirst("^#+ *","")+" · "+(id.startsWith("s-")?id.substring(0,Math.min(8,id.length())):id);
                 }
             }
             new AlertDialog.Builder(a).setTitle(folder.isEmpty()?"Handy · 私有工作区":folder)
                 .setItems(labels,(d,i)->attempt(()->{
-                    String n=names.get(i);
-                    if(folder.isEmpty()&&!Workspace.profile(n))browse(n);
-                    else if(folder.equals("skills"))showSkill(n);
-                    else edit(folder.isEmpty()?n:folder+"/"+n);
+                    String n=names.get(i),path=folder.isEmpty()?n:folder+"/"+n;
+                    if(folder.equals("skills"))showSkill(n);
+                    else if(Workspace.profile(path)||Workspace.document(path)||Workspace.skillFile(path))edit(path);
+                    else browse(path);
                 })).setNegativeButton("关闭",null).show();
         });
     }
@@ -36,45 +37,74 @@ final class WorkspacePanel {
         String before=ws.read(path);
         EditText field=a.field("输入内容",before,6);
         AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(path).setView(field).setNegativeButton("取消",null);
-        if(Workspace.profile(path))b.setMessage("允许使用工作区时，每轮会自动发送本文件。请勿存入密钥等敏感信息。");
-        b.setPositiveButton("保存",(d,i)->attempt(()->commit(ws.userEdit(path,before,a.value(field)))));
-        if(!Workspace.profile(path))b.setNeutralButton("作为附件",(d,i)->a.desk.attach(before));
-        b.show();
-    }
-    void showSkill(String id)throws Exception{
-        String guide=ws.read("skills/"+id+"/SKILL.md");
-        AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle("技能说明").setMessage(guide)
-            .setNegativeButton("关闭",null);
-        if(Workspace.skillId(id)){
-            String js=ws.code(id);
-            b.setMessage(guide+"\n\n"+js);
-            b.setPositiveButton("在工作台打开",(d,i)->{
-                String[] parts=guide.split("\n",2);
-                a.display(parts[0].substring(2),parts[1],js);
-                if(!a.desk.material.isEmpty())a.input.setText(a.desk.material);
-                a.desk.workbench();
-            });
-            b.setNeutralButton("停用",(d,i)->new AlertDialog.Builder(a).setTitle("移出模型可见的技能索引？")
-                .setMessage("保留本地文件。已经进入对话的内容仍可能保留，请开启新对话。")
-                .setNegativeButton("取消",null).setPositiveButton("停用",(x,y)->attempt(()->{
-                    ws.disable(id);a.desk.allowed=false;a.desk.script="";a.desk.refresh();a.toast("已停用");
-                })).show());
+        if(Workspace.profile(path))b.setMessage("授权工作区后，每轮都会发送本文件。请勿存入密钥。");
+        if(path.endsWith("/tool.js")){
+            field.setKeyListener(null);
+            b.setMessage("源码只读。可让 Handy 在对话中修改并试跑。");
+        }else b.setPositiveButton("预览",(d,i)->attempt(()->review(ws.userEdit(path,before,a.value(field)),null)));
+        b.setNeutralButton("历史版本",(d,i)->history(Workspace.group(path)));
+        if(Workspace.document(path)){
+            b.setMessage("可将已保存的文本附加到当前对话。");
+            b.setNeutralButton("更多",(d,i)->new AlertDialog.Builder(a)
+                .setItems(new String[]{"作为附件","历史版本"},(v,n)->{if(n==0)a.desk.attach(before);else history(path);}).show());
         }
         b.show();
     }
-    void commit(Workspace.Draft draft)throws Exception{
-        ws.commit(draft);
-        a.desk.allowed=false;
-        a.desk.refresh();
-        a.toast(draft.skill()?"已启用 · 授权后可跨会话复用":"已保存 "+draft.path);
+    void showSkill(String id)throws Exception{
+        String scope="skills/"+id+"/",guide=ws.read(scope+"SKILL.md");
+        List<String> items=new ArrayList<>(Arrays.asList("查看或修改 SKILL.md","浏览全部文件","历史版本与恢复"));
+        boolean script=ws.list("skills/"+id).contains("tool.js");
+        if(script)items.add("在工作台试跑");
+        if(!id.equals("skill-creator"))items.add("停用技能");
+        new AlertDialog.Builder(a).setTitle(id).setItems(items.toArray(new String[0]),(d,i)->attempt(()->{
+            if(i==0)edit(scope+"SKILL.md");
+            else if(i==1)browse("skills/"+id);
+            else if(i==2)history(scope);
+            else if(script&&i==3){
+                String[] parts=guide.split("\n",2);
+                a.display(parts[0].replaceFirst("^#+ *",""),parts.length>1?parts[1]:parts[0],ws.code(id));
+                if(!a.desk.material.isEmpty())a.input.setText(a.desk.material);
+                a.desk.workbench();
+            }else new AlertDialog.Builder(a).setTitle("停用这个技能？").setMessage("从当前索引移出，旧版本仍保留。已有对话可能包含其内容。")
+                .setNegativeButton("取消",null).setPositiveButton("停用",(x,y)->attempt(()->{
+                    ws.disable(id);changed();a.toast("已停用");
+                })).show();
+        })).setNegativeButton("关闭",null).show();
+    }
+    void history(String scope){
+        attempt(()->{
+            List<Integer> versions=ws.history(scope);
+            String[] labels=new String[versions.size()];
+            for(int i=0;i<labels.length;i++)labels[i]=versions.get(i)==0?"恢复出厂指南":(i==0?"当前 · ":"恢复到 ")+"版本 "+versions.get(i);
+            new AlertDialog.Builder(a).setTitle("版本 · "+scope).setItems(labels,(d,i)->attempt(()->{
+                if(i==0){a.toast("当前版本");return;}
+                review(ws.restore(scope,versions.get(i)),null);
+            })).setNegativeButton("取消",null).show();
+        });
+    }
+    void changed(){
+        a.desk.allowed=false;a.desk.script="";a.desk.refresh();
     }
     void review(Workspace.Draft draft,TextView source){
-        new AlertDialog.Builder(a).setTitle(draft.skill()?"启用新技能？":"应用工作区变更？")
-            .setMessage("授权工作区后，模型可读取这些内容。\n\n"+draft.preview())
-            .setNegativeButton("取消",null)
-            .setPositiveButton(draft.skill()?"启用":"应用",(d,i)->attempt(()->{
-                commit(draft);
-                if(source!=null){source.setText(draft.skill()?"已启用":"已应用");source.setEnabled(false);}
-            })).show();
+        attempt(()->{
+            draft.validate();
+            if(draft.needsTests()){
+                a.toast("正在本地验证测试样例");
+                a.pool.submit(()->{
+                    try{draft.verify(a::execute);a.runOnUiThread(()->{if(!a.isDestroyed())review(draft,source);});}
+                    catch(Exception e){a.runOnUiThread(()->a.toast("未通过检查 · "+e.getMessage()));}
+                });return;
+            }
+            String preview=draft.preview();
+            AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle("审阅变更 · "+draft.size()+" 个文件")
+                .setMessage("− 移除　+ 新增　其余行保留。\n应用后授权的模型可读取，历史版本保留。\n"+preview)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("全部应用",(d,i)->attempt(()->{
+                    ws.commit(draft);changed();a.toast("已应用 · 可在历史版本中恢复");
+                    if(source!=null){source.setText("已应用");source.setEnabled(false);}
+                }));
+            if(source!=null)b.setNeutralButton("放弃变更",(d,i)->{source.setText("已放弃");source.setEnabled(false);});
+            b.show();
+        });
     }
 }
