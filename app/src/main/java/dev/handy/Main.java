@@ -239,6 +239,7 @@ public class Main extends Activity {
         if(status!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri uri=data.getData();
         if(!"content".equals(uri.getScheme())){toast("请选择系统文档");return;}
+        if(request==TreePanel.PICK){desk.trees.picked(uri);return;}
         String copy=pending;pending=null;
         lock(true);
         pool.execute(()->{

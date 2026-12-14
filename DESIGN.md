@@ -1,3 +1,13 @@
+# Handy 0.3.1 · 外部目录
+
+应用通过 Android SAF 的 ACTION_OPEN_DOCUMENT_TREE 选择目录，仅保留读授权。TreePanel 管理多个授权，每个会话最多选一个。只有在用户选择并确认启用工作区后，Desk 才将 TreeSource 传入当轮 Chat。新对话清空选择，重启从系统恢复已保存的授权列表。目录失效需重新选择。
+
+ExternalFiles 为当前轮已枚举的文档生成 external/编号。每层查询通过原树 URI 和提供器返回的 document ID 构建。模型不能提供 URI，编号不作为持久文件标识。list、read 和 exec 复用相同读取边界，write 和 edit 保持私有目录限制。目录内的 AGENTS.md 和 SKILL.md 不参与 bootstrap。应用不提供外部删除、移动或原地覆盖。
+
+后续先探索用户确认后另存副本，再根据文档提供器能力决定原地写入。需要解决源文件变更检查、部分写入失败、备份恢复和撤销。另见 [Android 目录授权](https://developer.android.com/training/data-storage/shared/documents-files) 和 [DocumentsContract](https://developer.android.com/reference/android/provider/DocumentsContract)。
+
+---
+
 # Handy 0.3 · 工作区与启动上下文
 
 Workspace 在 files/Handy 下创建 AGENTS.md、MEMORY.md、memory、projects、inbox、scripts、outputs、skills/skill-creator/SKILL.md。首次启动补缺，不覆盖已有偏好。无需外部存储权限。对话授权与存储权限独立。

@@ -16,6 +16,17 @@ final class Chat {
 
     String code,result,answer,executedInput;
     Workspace workspace;
+    private ExternalFiles external;
+    void mount(ExternalFiles.Source source)throws Exception{
+        if(workspace==null)throw new IOException("请先启用工作区");
+        external=new ExternalFiles(source);
+        JSONObject system=history.getJSONObject(0);
+        system.put("content",system.getString("content")+ExternalFiles.HELP);
+    }
+    private boolean outside(String path){return external!=null&&(path.equals("external")||path.startsWith("external/"));}
+    private String readFile(String path)throws IOException{
+        return outside(path)?external.read(path):workspace.read(path);
+    }
     Workspace.Draft draft;
     void bootstrap(Workspace ws)throws Exception{
         JSONObject system=history.getJSONObject(0);
@@ -81,10 +92,10 @@ final class Chat {
                     String path=obj.optString("path","");
                     switch(action){
                         case "list":
-                            feedback.put("entries",new JSONArray(workspace.list(path)));
+                            feedback.put("entries",outside(path)?external.index(path):new JSONArray(workspace.list(path)));
                             log.show("列出工作区目录 "+path);break;
                         case "read":
-                            feedback.put("content",workspace.read(obj.getString("path")));
+                            feedback.put("content",readFile(obj.getString("path")));
                             if(path.equals("skills/skill-creator/SKILL.md"))creating=true;
                             log.show("读取 "+path);break;
                         case "propose_skill":case "write":case "edit":
@@ -115,8 +126,8 @@ final class Chat {
                         String input=text;
                         if(obj.has("path")){
                             String path=obj.getString("path");
-                            if(workspace==null||!Workspace.document(path))throw new IOException("请选择工作区文档");
-                            input=workspace.read(path);
+                            if(workspace==null||(!outside(path)&&!Workspace.document(path)))throw new IOException("请选择工作区文档");
+                            input=readFile(path);
                             log.show("运行输入 "+path);
                         }
                         String out=runner.apply(js,input);

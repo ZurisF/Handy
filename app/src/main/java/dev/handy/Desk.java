@@ -22,11 +22,12 @@ final class Desk {
     boolean visible,allowed;
     Gateway active;
     WorkspacePanel panel;
+    final TreePanel trees;
     boolean allowWorkspace;
     Future<?> task;
 
     Desk(Main main){
-        a=main;
+        a=main;trees=new TreePanel(this);
         try{panel=new WorkspacePanel(a,new Workspace(new java.io.File(a.getFilesDir(),"Handy")));}
         catch(Exception e){a.toast("工作区不可用，仍可使用普通对话");}
         root=column();root.setPadding(a.dp(16),a.dp(4),a.dp(16),a.dp(10));root.setBackgroundColor(0xfff5f7f2);
@@ -38,7 +39,7 @@ final class Desk {
         a.flex(header,a.label("Handy",27,INK,true));
         header.addView(a.button("新对话",false,()->idle(()->{
             new AlertDialog.Builder(a).setTitle("清空这段对话和附件？").setNegativeButton("取消",null)
-                .setPositiveButton("新对话",(d,i)->{prompt.setText("");material="";reset();}).show();
+                .setPositiveButton("新对话",(d,i)->{prompt.setText("");material="";trees.selected=null;reset();}).show();
         })));
         header.addView(a.button("工作台",false,()->idle(this::workbench)));
         channel=a.button("",false,()->idle(()->a.configure(false,this::refresh)));
@@ -72,16 +73,17 @@ final class Desk {
             attach(SAMPLE);prompt.setText("请写一个可复用的脚本，提取未完成事项，按负责人分组。");
         })),18);
         if(panel!=null)a.add(feed,a.button("工作区 · 规则、记忆与技能",false,()->idle(()->panel.browse(""))),8);
+        a.add(feed,a.button("外部目录 · 只读",false,()->idle(trees::open)),8);
         a.add(feed,a.button("离线体验 · 打开技能工作台",false,()->idle(this::workbench)),8);
         refresh();
     }
     void refresh(){
         channel.setText((a.key.isEmpty()?"连接模型":"模型设置")+"   ·   "+a.model);
-        attachment.setText(material.isEmpty()?"＋   添加材料 / 工作区":"附件  ·  "+material.length()+" 字    查看 / 更换");
+        attachment.setText(trees.selected!=null?"✓ 已选目录 · 管理材料":material.isEmpty()?"＋   添加材料 / 工作区":"附件  ·  "+material.length()+" 字    查看 / 更换");
         status.setText(allowed?(allowWorkspace?"已授权工作区":"已授权普通对话"):"尚未发送 · 仅本次会话保留上下文");
     }
     void choose(){
-        new AlertDialog.Builder(a).setTitle("当前材料").setItems(new String[]{"查看或粘贴文本","打开 UTF-8 文件","使用工作台输入和脚本","移除附件和脚本","浏览工作区"},(d,i)->{
+        new AlertDialog.Builder(a).setTitle("当前材料").setItems(new String[]{"查看或粘贴文本","打开 UTF-8 文件","使用工作台输入和脚本","移除附件和脚本","浏览工作区","外部目录 · 只读"},(d,i)->{
             if(i==0){
                 EditText text=a.field("粘贴材料",material,5);
                 new AlertDialog.Builder(a).setTitle("附件").setView(text).setNegativeButton("取消",null)
@@ -92,6 +94,7 @@ final class Desk {
                 attach(a.value(a.input));script=a.value(a.code);
             }
             else if(i==3)attach("");
+            else if(i==5)trees.open();
             else if(panel!=null)panel.browse("");
         }).show();
     }
@@ -116,7 +119,7 @@ final class Desk {
         if(a.key.isEmpty()){a.configure(false,this::send);return;}
         if(!allowed){
             AlertDialog.Builder consent=new AlertDialog.Builder(a).setTitle("本次对话使用哪些材料？")
-                .setMessage(a.endpoint+"\n"+a.model+"\n\n会发送消息和近期上下文，按需发送附件、所选脚本、执行结果和错误。模型可在隔离进程试跑代码。每条消息最多 9 次请求。\n\n启用工作区还会发送 AGENTS.md、MEMORY.md 和技能索引，并允许按需读取私有工作区中的文件和技能源码。修改须经你确认。普通对话仍包含已有聊天记录。")
+                .setMessage(a.endpoint+"\n"+a.model+"\n\n会发送消息和近期上下文，按需发送附件、所选脚本、执行结果和错误。模型可在隔离进程试跑代码。每条消息最多 9 次请求。\n\n启用工作区还会发送 AGENTS.md、MEMORY.md 和技能索引，并允许按需读取私有工作区中的文件和技能源码。修改须经你确认。普通对话仍包含已有聊天记录。"+(trees.selected==null?"":"\n\n启用工作区也将允许读取并发送以下目录及子目录的文件名、文本和运行结果。请勿选择含敏感信息的目录。\n"+trees.title(trees.selected)))
                 .setNegativeButton("取消",null).setNeutralButton("普通对话",(d,i)->{allowed=true;allowWorkspace=false;begin(q);});
             if(panel!=null)consent.setPositiveButton("启用工作区",(d,i)->{allowed=true;allowWorkspace=true;begin(q);});
             consent.show();
@@ -136,11 +139,13 @@ final class Desk {
             active=api;failed=q;
             prompt.setText("");prompt.setEnabled(false);submit.setText("停止");status.setText("正在处理…");
             boolean useWorkspace=allowWorkspace;
+            TreeSource external=trees.selected;
             task=a.pool.submit(()->{
                 String problem=null;
                 try {
                     if(useWorkspace){
                         chat.bootstrap(panel.ws);
+                        if(external!=null)chat.mount(external);
                         a.runOnUiThread(()->{if(active==api)trace.append("已加载规则、记忆和技能索引\n");});
                     }
                     chat.run(api,a::execute,s->a.runOnUiThread(()->{
